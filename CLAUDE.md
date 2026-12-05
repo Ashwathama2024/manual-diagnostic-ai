@@ -4,6 +4,27 @@
 
 ---
 
+## ⚠️ READ FIRST — Open Review Findings (2026-12-05)
+
+Full details, evidence and fix guidance: **[`docs/REVIEW_2026-12.md`](docs/REVIEW_2026-12.md)**. Work these before new features, and mark items done there.
+
+**P0 — correctness bugs**
+1. `[Chunk N]` labels are missing from the server prompt (`app.build_prompt()`), but citations are parsed as `[Chunk N]` → citations can point to the wrong chunk.
+2. THINK-GATE is documented below but **not implemented** — `server.py` always calls Ollama with `think=True`.
+3. Learned boost is applied only in `server.py`, after trimming to `top_k`, and only re-orders chunks (the description under Key Algorithms is inaccurate).
+4. Sibling expansion consumes the `top_k` budget → only ~5 distinct hits reach the LLM.
+
+**P1 — deployment / hygiene / evaluation**
+- Docker broken: Ollama URL hard-coded in 6 files (ignores `OLLAMA_HOST`), servers bind `127.0.0.1`, Dockerfile runs legacy `app.py`, `libgl1-mesa-glx` unavailable.
+- `requirements.txt` missing `fastapi`/`uvicorn`; no `LICENSE`; stale `pyproject.toml`.
+- 47 broad `except Exception` blocks; only 2 unit tests.
+- **No evaluation harness** — build `eval/` with scenario-based cases before changing retrieval.
+
+**P2 — architecture direction**
+Move from single-pass RAG to a diagnostic agent: scenario intake → query decomposition + iterative multi-hop retrieval → cross-document entity links → causal fault DAG per system (engineer-approved edges, pilot on one system) → hypothesis-driven answers → resolved-case bank.
+
+---
+
 ## Architecture Overview
 
 ```
@@ -145,14 +166,15 @@ Append-only JSONL. One line per turn with `role_user`, `role_assistant`, `citati
 1. Embed query → ANN search in LanceDB
 2. BM25 on `chunks.jsonl` with fuzzy typo tolerance (`_fuzzy_match`, ≥4 char terms)
 3. Reciprocal Rank Fusion (RRF) to merge ranked lists
-4. Learned boost: `score *= min(2.0, 1 + log(usage)) × exp(-days/90)`
-5. Load balance: guarantee ≥1 chunk per source, fill rest by rank
+4. Sibling expansion (prev/next chunks) — currently competes with distinct hits for the `top_k` budget (review P0-4)
+5. Load balance (`server._balance_sources`): guarantee ≥1 chunk per source, trim to `top_k`
+6. Learned boost (`server.py`, after balancing): re-orders the final `top_k` chunks only; does not change which chunks are included (review P0-3)
 
 ### Abbreviation Expansion (`server.py`)
 Built-in 21-term marine map (ME→main engine, FO→fuel oil, TC→turbocharger, etc.) + user overrides from `data/abbreviations.json`. Both original and expanded terms sent to retrieval.
 
-### THINK-GATE (`server.py`)
-Simple factual lookups skip `<think>` reasoning step. Detected by query pattern heuristic. Saves ~3–5s per simple question.
+### THINK-GATE (`server.py`) — ⚠️ NOT IMPLEMENTED on `main` (see review P0-2)
+Intended: simple factual lookups skip `<think>` reasoning step, detected by query pattern heuristic, saving ~3–5s per simple question. Current code always passes `think=True`.
 
 ### PARENT-CHUNK Expansion (`server.py`)
 Top-N retrieved chunks expand to include their siblings (`prev_chunk_id` / `next_chunk_id`) for better context continuity.
