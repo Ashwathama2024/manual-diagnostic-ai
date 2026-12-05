@@ -32,7 +32,7 @@ Skip heavy reasoning for simple factual lookups.
 | Fix | Use a lightweight query classifier to set `think=False` for simple factual prompts. |
 | Impact | High |
 | Effort | Low |
-| Status | Done on 2026-04-02 |
+| Status | ⚠️ Marked done on 2026-04-02, but not present on `main` as of 2026-12-05 — `server.py` always uses `think=True`. Reopened; see `docs/REVIEW_2026-12.md` (P0-2). |
 
 ### `ABBREV-EXT`
 Load user-defined abbreviations from a JSON sidecar file.
